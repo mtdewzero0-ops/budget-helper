@@ -25,7 +25,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from google import genai
 
-AI_모델 = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+AI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
 # 전역 API 클라이언트 초기화 (오류 방지를 위해 프로그램 시작 시 한 번만 생성)
 키 = os.environ.get("GOOGLE_API_KEY")
@@ -263,7 +263,7 @@ def ai_코멘트(신호표, 건수=5):
 조건
 - 왜 눈여겨볼 만한지, 다음 달에 해 볼 만한 작은 실천 하나
 - 나무라지 않고 응원하는 말투
-- 아래 형식의 JSON 배열로만 답하기: [{"번호": 1, "코멘트": "..."}]
+- 아래 형식의 JSON 배열로만 답하기: [{{"번호": 1, "코멘트": "..."}}]
 
 결제 목록
 {목록}
