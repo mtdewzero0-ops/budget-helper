@@ -25,7 +25,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from google import genai
 
-AI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+AI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # 전역 API 클라이언트 초기화 (오류 방지를 위해 프로그램 시작 시 한 번만 생성)
 키 = os.environ.get("GOOGLE_API_KEY")
