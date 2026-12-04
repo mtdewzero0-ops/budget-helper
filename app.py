@@ -23,19 +23,31 @@ import feedparser
 import gradio as gr
 from docx import Document
 from docx.oxml.ns import qn
+from google import genai
 
-AI_모델 = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+AI_모델 = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
+# 전역 API 클라이언트 초기화 (오류 방지를 위해 프로그램 시작 시 한 번만 생성)
+키 = os.environ.get("GOOGLE_API_KEY")
+if 키:
+    client = genai.Client(api_key=키)
+else:
+    client = None
 
 def ai_호출(프롬프트, 재시도=3):
-    """환경 변수 GOOGLE_API_KEY로 Gemini를 부른다. 사용량 제한에 걸리면 잠시 기다렸다 다시 시도한다."""
-    키 = os.environ.get("GOOGLE_API_KEY")
-    if not 키:
-        return "(AI 키가 설정되지 않아 AI 문장을 만들지 못했습니다. 서버 환경 변수 GOOGLE_API_KEY를 확인하세요.)"
-    from google import genai
+    """환경 변수 GOOGLE_API_KEY로 생성된 전역 Client를 사용해 Gemini를 부른다."""
+    global client
+    if not client:
+        # 실행 중에 키가 추가 설정되었는지 다시 확인
+        실시간키 = os.environ.get("GOOGLE_API_KEY")
+        if 실시간키:
+            client = genai.Client(api_key=실시간키)
+        else:
+            return "(AI 키가 설정되지 않아 AI 문장을 만들지 못했습니다. 서버 환경 변수 GOOGLE_API_KEY를 확인하세요.)"
+
     for 번째 in range(재시도):
         try:
-            return genai.Client(api_key=키).models.generate_content(model=AI_모델, contents=프롬프트).text
+            return client.models.generate_content(model=AI_MODEL, contents=프롬프트).text
         except Exception as 오류:
             글 = str(오류).lower()
             if not any(단어 in 글 for 단어 in ["429", "quota", "rate", "resource_exhausted", "exhausted"]):
@@ -111,7 +123,6 @@ def 가상데이터_만들기(폴더="data", seed=2026):
     장부.loc[rng.choice(장부.index, 10, replace=False), "카테고리"] = np.nan
     장부 = pd.concat([장부, 장부.sample(15, random_state=seed)], ignore_index=True)
     장부.to_excel(f"{폴더}/내가계부.xlsx", index=False)
-    # print(f"실습 준비 완료: 월별 카드 내역 12개, 카드명세서 {len(명세서):,}건, 내가계부 {len(장부):,}행")
 
 
 예시폴더 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
@@ -152,7 +163,7 @@ def 리포트_문서(분류표, 상위가게, 요약문, 기간, 저장="월간_
     문서 = 한글_글꼴(Document())                    # 한글 깨짐 방지
     문서.add_heading("월간 소비 리포트", level=0)
     문서.add_paragraph(f"기간: {기간}")
-    문서.add_paragraph(f"총지출: {분류표['합계'].sum():,}원")
+    문서.add_paragraph(f"총지출: {분류표["합계"].sum():,}원")
     문서.add_heading("1. 한눈에 보기", level=1)
     문서.add_paragraph(요약문)
     문서.add_heading("2. 카테고리별 지출", level=1)
@@ -173,7 +184,7 @@ def 리포트_문서(분류표, 상위가게, 요약문, 기간, 저장="월간_
 
 def 요약_문단(분류표):
     표 = 분류표.copy()
-    표["합계"] = 표["합계"].map("{:,}".format)                 # 금액에 콤마를 넣어 넘긴다.
+    표["합계"] = 표["합계"].map("{:,.0f}".format)                 # 금액에 콤마를 넣어 넘긴다.
     프롬프트 = f"""당신은 친절한 가계부 코치입니다.
 아래 표는 한 달 동안의 카테고리별 카드 지출입니다. 리포트의 '한눈에 보기' 문단을 쓰세요.
 
@@ -192,7 +203,7 @@ def 리포트_만들기(엑셀):
     표 = pd.read_excel(엑셀경로)
     표["사용일자"] = pd.to_datetime(표["사용일자"])
     분류표 = 카테고리_요약(표)
-    기간 = f"{표['사용일자'].min():%Y년 %m월 %d일} ~ {표['사용일자'].max():%Y년 %m월 %d일}"
+    기간 = f"{표["사용일자"].min():%Y년 %m월 %d일} ~ {표["사용일자"].max():%Y년 %m월 %d일}"
     이름 = os.path.splitext(os.path.basename(엑셀경로))[0]
     저장 = os.path.join(tempfile.mkdtemp(), f"리포트_{이름}.docx")
     return 리포트_문서(분류표, 가맹점_요약(표), 요약_문단(분류표), 기간, 저장)
@@ -222,8 +233,8 @@ def 패턴_찾기(표, 급증배수=급증배수, 쏠림비율=쏠림비율, 고
 
 def 정기결제_찾기(표, 최소개월=3):
     """같은 가게, 같은 금액이 매달 같은 날 한 번씩 나간 결제를 찾는다 (구독 후보)."""
-    묶음 = (표.assign(일=표["사용일자"].dt.day).groupby(["가맹점", "금액"])
-              .agg(개월수=("월", "nunique"), 건수=("월", "count"), 결제일수=("일", "nunique")).reset_index())
+    묶음 = (표.assign(일=표["사용일자"].dt.day).groupby(["가맹점", "금액"]
+              ).agg(개월수=("월", "nunique"), 건수=("월", "count"), 결제일수=("일", "nunique")).reset_index())
     후보 = 묶음[(묶음["개월수"] >= 최소개월) & (묶음["개월수"] == 묶음["건수"]) & (묶음["결제일수"] <= 2)]
     후보 = 후보.assign(연간합계=후보["금액"] * 후보["개월수"]).sort_values("연간합계", ascending=False)
     return 후보.reset_index(drop=True)
@@ -252,7 +263,7 @@ def ai_코멘트(신호표, 건수=5):
 조건
 - 왜 눈여겨볼 만한지, 다음 달에 해 볼 만한 작은 실천 하나
 - 나무라지 않고 응원하는 말투
-- 아래 형식의 JSON 배열로만 답하기: [{{"번호": 1, "코멘트": "..."}}]
+- 아래 형식의 JSON 배열로만 답하기: [{"번호": 1, "코멘트": "..."}]
 
 결제 목록
 {목록}
